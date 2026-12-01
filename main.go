@@ -116,6 +116,8 @@ func (redfishLogLogger) Info(msg string, fields map[string]any) {
 	alog.WithFields(f).Info(msg)
 }
 
+const defaultTargetAllowlist = "0.0.0.0/0,::/0"
+
 func main() {
 	configFile := kingpin.Flag("config", "Path to credentials YAML (vmagent-style: hosts.<target>.username/password, hosts.default fallback, optional top-level default).").Default("redfish.yml").String()
 	listenPort := kingpin.Flag("port", "HTTP listen port for the /redfish metrics endpoint on 127.0.0.1. Ignored when --web.listen-address is set.").Default("9611").Short('p').Int()
@@ -123,7 +125,7 @@ func main() {
 	scrapeTimeout := kingpin.Flag("scrape-timeout", "Server-side budget for one /redfish scrape: the credential lookup is cancelled after it and the HTTP write timeout is derived from it. Set it just below the scraper's own timeout.").Default("60s").Duration()
 	bmcTimeout := kingpin.Flag("bmc-request-timeout", "Timeout for each HTTP request to a BMC, including the login.").Default("30s").Duration()
 	maxConcurrentScrapes := kingpin.Flag("max-concurrent-scrapes", "Max /redfish scrapes at once across all targets; more get HTTP 503. 0 means no limit.").Default("32").Int()
-	targetAllowlist := kingpin.Flag("target-allowlist", "Comma-separated BMC hosts a scrape may target: IPs, CIDR ranges or exact host names. Required when credentials are configured.").String()
+	targetAllowlist := kingpin.Flag("target-allowlist", "Comma-separated BMC hosts a scrape may target: IPs, CIDR ranges or exact host names.").Default(defaultTargetAllowlist).String()
 	tlsVerify := kingpin.Flag("tls.verify", "Verify BMC TLS certificates against the system roots. BMCs with self-signed certificates need --tls.ca-file instead.").Bool()
 	tlsCAFile := kingpin.Flag("tls.ca-file", "PEM file of the CA that signed the BMC certificates. Implies certificate verification against this CA only.").String()
 	disableCollectors := kingpin.Flag("disable-collectors", "Comma-separated list of collectors to disable (bios, bmc, chassis, firmware_inventory, memory, network, pcie, power, processor, sensors, storage, thermal)").String()
@@ -181,11 +183,10 @@ func main() {
 		log.Fatalf("Failed to load credentials: %v", err)
 	}
 	alog.WithField("provider", providerName).Info("credential provider selected")
-	if policy.empty() && credentialsConfigured(providerName, cfg) {
-		log.Fatal("credentials are configured but --target-allowlist is empty; set an allowlist or the exporter can be pointed at any host")
-	}
 	if policy.empty() {
-		alog.Warn("no --target-allowlist: any caller of /redfish can point this exporter at any host")
+		alog.Warn("--target-allowlist is empty: any caller of /redfish can point this exporter at any host")
+	} else if *targetAllowlist == defaultTargetAllowlist {
+		alog.Warn("--target-allowlist is using the default (0.0.0.0/0,::/0): any caller of /redfish can point this exporter at any IPv4/IPv6 IP")
 	}
 
 	credProvider, err := credentials.Open(context.Background(), providerName, selection, credentials.Deps{
@@ -374,13 +375,6 @@ func main() {
 	if err := newServer(addr, mux, *scrapeTimeout).ListenAndServe(); err != nil {
 		alog.Fatal(err.Error())
 	}
-}
-
-func credentialsConfigured(providerName string, cfg *Config) bool {
-	if providerName != credentials.NameConfig {
-		return true
-	}
-	return cfg.HasPassword()
 }
 
 func writeCredentialError(w http.ResponseWriter, target string, err error) {
