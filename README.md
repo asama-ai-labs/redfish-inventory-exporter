@@ -186,7 +186,7 @@ go run . \
 | Flag                      | Default | Description                                                                                                   |
 | ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `--web.listen-address`    | `127.0.0.1` and `--port` | `host:port` to listen on. Set `0.0.0.0:9611` to listen on every interface |
-| `--target-allowlist`      | empty   | Comma-separated IPs, CIDR ranges or exact host names a scrape may target. Required when a password or an external credential provider is configured |
+| `--target-allowlist`      | `0.0.0.0/0,::/0` | Comma-separated IPs, CIDR ranges or exact host names a scrape may target. Defaults to all IPv4 and IPv6 IPs |
 | `--tls.ca-file`           | empty   | PEM CA for the BMC certificates. Implies verification against this CA only                                    |
 | `--tls.verify`            | false   | Verify BMC certificates against the system roots. Without either TLS flag, certificates are not verified      |
 | `--bmc-request-timeout`   | `30s`   | Timeout for each HTTP request to a BMC, including the login                                                   |

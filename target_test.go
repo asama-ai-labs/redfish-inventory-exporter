@@ -54,6 +54,26 @@ func TestTargetPolicy(t *testing.T) {
 	}
 }
 
+func TestDefaultTargetPolicy(t *testing.T) {
+	p, err := parseTargetPolicy(defaultTargetAllowlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.empty() {
+		t.Fatal("default target policy must not be empty")
+	}
+	for _, h := range []string{"10.138.163.172", "192.0.2.7", "::1", "2001:db8::1", "::ffff:10.1.2.3"} {
+		if !p.allows(h) {
+			t.Errorf("%s should be allowed by default policy", h)
+		}
+	}
+	for _, h := range []string{"bmc.example.com", "localhost"} {
+		if p.allows(h) {
+			t.Errorf("hostname %s should not be allowed by default IP-only policy", h)
+		}
+	}
+}
+
 func TestScrapeLimiter(t *testing.T) {
 	l := newScrapeLimiter(2)
 	if !l.tryAcquire() || !l.tryAcquire() {
