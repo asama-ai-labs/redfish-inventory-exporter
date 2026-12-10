@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.11
 
 require (
-	github.com/1password/onepassword-sdk-go v0.4.1
+	github.com/1password/onepassword-sdk-go v0.5.0
 	github.com/VictoriaMetrics/metrics v1.43.2
 	github.com/apex/log v1.9.0
 	github.com/asama-ai/redfish_exporter v0.1.8
