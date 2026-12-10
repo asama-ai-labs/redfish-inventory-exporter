@@ -12,7 +12,7 @@ For a large change, open an issue first so a maintainer can say whether it fits.
 
 ## Set up
 
-You need Go 1.26 or newer, as in `go.mod`.
+You need Go 1.27 or newer, as in `go.mod`.
 
 ```bash
 git clone <repository-url>
