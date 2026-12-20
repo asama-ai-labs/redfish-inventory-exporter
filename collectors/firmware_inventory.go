@@ -5,6 +5,7 @@ package collectors
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -46,6 +47,9 @@ type firmwareInventoryStatus struct {
 	HealthRollup string `json:"HealthRollup"`
 }
 
+// GetFirmwareInventory reads every member of the firmware inventory collection. It
+// returns the members it could read together with an error naming those it could not,
+// so one unreadable member does not hide the rest.
 func (c *Collector) GetFirmwareInventory() ([]firmwareInventoryDoc, error) {
 	if c.client == nil {
 		return nil, nil
@@ -55,14 +59,19 @@ func (c *Collector) GetFirmwareInventory() ([]firmwareInventoryDoc, error) {
 		return nil, err
 	}
 	out := make([]firmwareInventoryDoc, 0, len(uris))
+	var errs []error
 	for _, uri := range uris {
 		doc, err := fetchFirmwareInventoryDoc(c.client, uri)
-		if err != nil || doc == nil {
+		if err == nil && doc == nil {
+			err = fmt.Errorf("empty response")
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("firmware inventory member %s: %w", uri, err))
 			continue
 		}
 		out = append(out, *doc)
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 func firmwareInventoryCollectionURI(updateServiceRaw []byte) string {
@@ -86,17 +95,27 @@ func firmwareInventoryCollectionURI(updateServiceRaw []byte) string {
 	return us.SoftwareInventory.ODataID
 }
 
+// firmwareInventoryMemberURIs lists the members of the collection the UpdateService
+// advertises, falling back to the usual paths when it advertises none or the advertised
+// one is empty or fails. A BMC with no UpdateService, or one whose fallback paths answer
+// 404, has no inventory: that returns no members and no error. The error from the
+// advertised collection is returned only when no candidate produced members.
 func (c *Collector) firmwareInventoryMemberURIs() ([]string, error) {
 	updateService, err := c.client.Service.UpdateService()
 	if err != nil {
-		return nil, err
+		if updateServiceNotAdvertised(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("update service: %w", err)
 	}
 	if updateService == nil {
 		return nil, nil
 	}
+	advertised := firmwareInventoryCollectionURI(updateService.RawData)
+	var advertisedErr error
 	seen := map[string]bool{}
 	for _, uri := range []string{
-		firmwareInventoryCollectionURI(updateService.RawData),
+		advertised,
 		"/redfish/v1/UpdateService/FirmwareInventory",
 		"/redfish/v1/UpdateService/SoftwareInventory",
 	} {
@@ -108,18 +127,33 @@ func (c *Collector) firmwareInventoryMemberURIs() ([]string, error) {
 		if err == nil && len(uris) > 0 {
 			return uris, nil
 		}
+		if err != nil && uri == advertised {
+			advertisedErr = fmt.Errorf("firmware inventory collection %s: %w", uri, err)
+		}
 	}
-	return nil, nil
+	return nil, advertisedErr
+}
+
+// updateServiceNotAdvertised reports whether err is gofish refusing to GET an empty
+// UpdateService link, which it does when the service root has none. gofish returns a
+// *common.Error with status 0 only for such checks made before any request is sent;
+// a failed request returns a transport error or the BMC's status code instead.
+func updateServiceNotAdvertised(err error) bool {
+	var ge *common.Error
+	return errors.As(err, &ge) && ge.HTTPReturnedStatusCode == 0
 }
 
 func fetchInventoryCollectionMemberURIs(client common.Client, collectionURI string) ([]string, error) {
 	resp, err := client.Get(collectionURI)
-	if err != nil || resp == nil {
+	if err != nil {
 		return nil, err
+	}
+	if resp == nil {
+		return nil, fmt.Errorf("empty response")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("firmware inventory collection status %d", resp.StatusCode)
+		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
 	var coll struct {
 		Members []struct {
@@ -291,9 +325,10 @@ func (c *Collector) SetFirmwareInventoryMetrics(docs []firmwareInventoryDoc) {
 	}
 }
 
-// collectFirmwareInventory is invoked from CollectMetrics.
-func (c *Collector) collectFirmwareInventory() {
-	if inv, err := c.GetFirmwareInventory(); err == nil {
-		c.SetFirmwareInventoryMetrics(inv)
-	}
+// collectFirmwareInventory is invoked from CollectMetrics. It exports every member it
+// read and returns the error for those it could not, for collector_success.
+func (c *Collector) collectFirmwareInventory() error {
+	inv, err := c.GetFirmwareInventory()
+	c.SetFirmwareInventoryMetrics(inv)
+	return err
 }

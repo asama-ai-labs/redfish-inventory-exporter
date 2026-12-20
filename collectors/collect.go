@@ -175,7 +175,8 @@ func (c *Collector) CollectMetrics(target string) error {
 
 	if !c.Disabled("firmware_inventory") {
 		t1 := time.Now()
-		c.collectFirmwareInventory()
+		err := c.collectFirmwareInventory()
+		c.RecordCollectorSuccess(target, "firmware_inventory", err)
 		c.RecordCollectorDuration(target, "firmware_inventory", t1)
 	}
 
